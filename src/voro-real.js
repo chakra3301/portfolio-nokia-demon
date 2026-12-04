@@ -19,16 +19,17 @@ import baseConfig from "./vendor/vf-config/config/config.ts";
 // That post pass is what makes it look good — minimal is flat by comparison.
 import depth from "./vendor/vf-config/presets/depth/depth.ts";
 
-export function createVoroField({ images = [], container, onHover, onPick, onDeselect, reduced = false } = {}) {
+export function createVoroField({ images = [], container, onHover, onPick, onDeselect, reduced = false, phone = false } = {}) {
   const ok =
     !reduced &&
-    window.matchMedia("(min-width: 760px)").matches &&
+    (phone || window.matchMedia("(min-width: 760px)").matches) &&
     (() => {
       try {
         const c = document.createElement("canvas");
         const gl = c.getContext("webgl2");
-        gl && gl.getExtension("WEBGL_lose_context")?.loseContext();
-        return !!gl;
+        const supported = !!gl?.getExtension("EXT_color_buffer_float");
+        gl?.getExtension("WEBGL_lose_context")?.loseContext();
+        return supported;
       } catch { return false; }
     })();
   if (!ok || !container) return null;
@@ -47,21 +48,21 @@ export function createVoroField({ images = [], container, onHover, onPick, onDes
   // so the virtual texture is tiny and FIXED (one array layer of N tiles); cells
   // sample it modulo, so we can push the cell count high for the packed look
   // without any VRAM cost.
-  const cells = 1400;
+  const cells = phone ? 700 : 1400;
   const capCols = Math.ceil(Math.sqrt(images.length));
   const capRows = Math.ceil(images.length / capCols);
   const capacity = capCols * capRows;
   const virtualLayers = 1;
   // Bound the expanded archive to a 4096px texture edge and ~50MB decoded.
   // Full-size exports load separately when an artwork is opened.
-  const tile = Math.min(640, Math.floor(4096 / Math.max(capCols, capRows)), Math.floor(Math.sqrt(12_000_000 / images.length)));
+  const tile = Math.min(phone ? 192 : 640, Math.floor(4096 / Math.max(capCols, capRows)), Math.floor(Math.sqrt(12_000_000 / images.length)));
 
   // One uncompressed-single version describing how our images tile into the
   // virtual array texture. The engine's LOD indexes media.versions by a cell's
   // targetMediaVersion (0..3), and the demo's poster renderer lives in the
   // virtual slot (V3) — so we provide 4 identical versions (valid indexing) and
-  // pin every cell to V3 (see the sim patch). `preload: 'v0'` eagerly fills the
-  // virtual texture with all our images up front.
+  // pin every cell to V3 (see the sim patch). The first simulation frame
+  // requests the atlas from V3. Preloading V0 would fetch those images twice.
   const makeVersion = () => ({
     cols: 1,
     rows: 1,
@@ -81,7 +82,7 @@ export function createVoroField({ images = [], container, onHover, onPick, onDes
   const media = {
     enabled: true,
     baseUrl: "",
-    preload: "v0",
+    preload: false,
     compressionFormat: "dds",
     versions: [makeVersion(), makeVersion(), makeVersion(), makeVersion()],
   };
@@ -94,7 +95,8 @@ export function createVoroField({ images = [], container, onHover, onPick, onDes
     // The depth pass is fill-rate bound. At DPR 2 it shades 5.18M pixels per
     // frame before post-processing; 1.25 keeps the image retina-clean while
     // cutting that work by 61% (measured ~35 → ~71 fps on an M3 Pro).
-    display: { renderer: { pixelRatio: Math.min(window.devicePixelRatio || 1, 1.25) } },
+    display: { renderer: { pixelRatio: Math.min(window.devicePixelRatio || 1, phone ? 1 : 1.25) } },
+    ticker: { fpsCap: phone ? 30 : 60 },
     devTools: { enabled: false },
     handleVisibilityChange: { enabled: true, hiddenDelay: 4000 },
     // Pointer tracking. The engine's default `autoFocusCenter` pins the lens to a
@@ -140,6 +142,10 @@ export function createVoroField({ images = [], container, onHover, onPick, onDes
   // wall can drive it interchangeably.
   let instance = null;
   let lastIdx = -1;
+  let active = false;
+  let tap = null;
+  let pickRequest = 0;
+  let lastTouchEnd = -Infinity;
   // Cell positions are reordered into a center-outward lattice. Metadata must
   // follow the shader's media id, including the repeated slots in the last row.
   const idxOf = (cell) => cell && cell.id != null ? (cell.id % capacity) % images.length : -1;
@@ -238,17 +244,11 @@ export function createVoroField({ images = [], container, onHover, onPick, onDes
           onDeselect && onDeselect();
         }
       });
-      // Use one selection handler. The engine's speed gate can prevent selection,
-      // while leaving both handlers attached can select and deselect in one click.
-      container.removeEventListener("click", instance.controls?.boundOnPointerClick);
-      container.addEventListener("click", () => {
-        const c = instance?.controls;
-        if (!c) return;
-        if (c.pointer?.dragging) { c.pointer.dragging = false; return; }
-        if (c.hasSelection?.()) { c.deselect?.(); return; }
-        const idx = c.cells?.focusedIndex;
-        if (idx != null && idx >= 0) c.selectCell?.(idx);
-      });
+      container.addEventListener("pointerdown", onTapStart);
+      container.addEventListener("pointermove", onTapMove);
+      container.addEventListener("pointercancel", cancelTap);
+      container.addEventListener("pointerup", onTapEnd);
+      container.addEventListener("click", onClick, true);
       instance.ticker?.addEventListener?.("tick", tickUniforms);
       return true;
     } catch (e) {
@@ -257,15 +257,65 @@ export function createVoroField({ images = [], container, onHover, onPick, onDes
     }
   };
 
+  function onTapStart(e) {
+    if (e.pointerType !== "touch") return;
+    pickRequest++;
+    tap = e.isPrimary ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null;
+  }
+
+  function onTapMove(e) {
+    if (tap?.id === e.pointerId && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 10) cancelTap();
+  }
+
+  function cancelTap() { tap = null; }
+
+  async function onTapEnd(e) {
+    if (e.pointerType !== "touch") return;
+    lastTouchEnd = performance.now();
+    if (!active || tap?.id !== e.pointerId) return;
+    onTapMove(e);
+    if (!tap) return;
+    cancelTap();
+    const controls = instance.controls;
+    if (controls.hasSelection()) { controls.deselect(); return; }
+    const rect = container.getBoundingClientRect();
+    const request = ++pickRequest;
+    try {
+      const indices = await instance.display.getPositionCellIndices({
+        x: Math.max(1, Math.min(rect.width - 1, e.clientX - rect.left)),
+        y: Math.max(1, Math.min(rect.height - 1, e.clientY - rect.top)),
+      });
+      if (active && request === pickRequest && indices?.[0] >= 0) controls.selectCell(indices[0]);
+    } catch {
+      // The render target can be replaced by a resize while a read is pending.
+    }
+  }
+
+  function onClick(e) {
+    // A tap is handled at pointerup. Override the vendor's click handler,
+    // which initializes later and can otherwise select and deselect together.
+    e.stopImmediatePropagation();
+    if (!active || e.pointerType === "touch" || e.sourceCapabilities?.firesTouchEvents ||
+      performance.now() - lastTouchEnd < 500) return;
+    const controls = instance.controls;
+    if (controls.pointer?.dragging) { controls.pointer.dragging = false; return; }
+    if (controls.hasSelection()) { controls.deselect(); return; }
+    const idx = controls.cells?.focusedIndex;
+    if (idx != null && idx >= 0) controls.selectCell(idx);
+  }
+
   return {
     activate() {
-      container.classList.add("is-active");
+      if (!boot()) return false;
+      active = true;
       container.setAttribute("aria-hidden", "false");
-      boot();
-      instance?.resume();
+      instance.resume();
+      return true;
     },
     deactivate() {
-      container.classList.remove("is-active");
+      active = false;
+      pickRequest++;
+      cancelTap();
       container.setAttribute("aria-hidden", "true");
       if (mode === SELECT) instance?.controls?.deselect?.();
       instance?.pause();
@@ -276,6 +326,11 @@ export function createVoroField({ images = [], container, onHover, onPick, onDes
     hasSelection() { return !!instance?.controls?.hasSelection?.(); },
     deselect() { instance?.controls?.deselect?.(); },
     destroy() {
+      container.removeEventListener("pointerdown", onTapStart);
+      container.removeEventListener("pointermove", onTapMove);
+      container.removeEventListener("pointercancel", cancelTap);
+      container.removeEventListener("pointerup", onTapEnd);
+      container.removeEventListener("click", onClick, true);
       try { instance?.ticker?.removeEventListener?.("tick", tickUniforms); } catch { /* noop */ }
       try { instance?.dispose?.() ?? instance?.destroy?.(); } catch { /* noop */ }
     },

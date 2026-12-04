@@ -81,7 +81,7 @@ function bestColumns(count, aspect) {
   return best;
 }
 
-export function initOperatorWall({ reduced = false } = {}) {
+export function initOperatorWall({ reduced = false, phone = false } = {}) {
   const wall = document.querySelector("[data-op-wall]");
   if (!wall) return;
   mountGallery(wall);
@@ -94,27 +94,32 @@ export function initOperatorWall({ reduced = false } = {}) {
     cell.setAttribute("aria-label", `Open ${cell.dataset.title}`);
   });
 
-  // ── dither every tile once its image is ready ──────────────────────────────
-  cells.forEach((cell) => {
-    const img = cell.querySelector("img");
-    const paint = () => {
-      if (!img.naturalWidth) return;
-      const aspect = img.naturalHeight / img.naturalWidth;
-      let canvas = cell.querySelector(".op-cell-dither");
-      if (!canvas) {
-        canvas = document.createElement("canvas");
-        canvas.className = "op-cell-dither";
-        canvas.setAttribute("aria-hidden", "true");
-        cell.insertBefore(canvas, cell.firstChild);
-      }
-      const dithered = ditherToCanvas(img, aspect);
-      canvas.width = dithered.width;
-      canvas.height = dithered.height;
-      canvas.getContext("2d").drawImage(dithered, 0, 0);
-    };
-    if (img.complete && img.naturalWidth) paint();
-    else img.addEventListener("load", paint, { once: true });
-  });
+  // Prepare dither tiles only when the fallback or keyboard grid is shown.
+  let gridPrepared = false;
+  function prepareGrid() {
+    if (gridPrepared) return;
+    gridPrepared = true;
+    cells.forEach((cell) => {
+      const img = cell.querySelector("img");
+      const paint = () => {
+        if (!img.naturalWidth) return;
+        const aspect = img.naturalHeight / img.naturalWidth;
+        let canvas = cell.querySelector(".op-cell-dither");
+        if (!canvas) {
+          canvas = document.createElement("canvas");
+          canvas.className = "op-cell-dither";
+          canvas.setAttribute("aria-hidden", "true");
+          cell.insertBefore(canvas, cell.firstChild);
+        }
+        const dithered = ditherToCanvas(img, aspect);
+        canvas.width = dithered.width;
+        canvas.height = dithered.height;
+        canvas.getContext("2d").drawImage(dithered, 0, 0);
+      };
+      if (img.complete && img.naturalWidth) paint();
+      else img.addEventListener("load", paint, { once: true });
+    });
+  }
 
   // ── grid columns (recomputed on resize) ────────────────────────────────────
   let cols = 3;
@@ -286,6 +291,7 @@ export function initOperatorWall({ reduced = false } = {}) {
     images: cells.map((c) => c.querySelector("img")?.src),
     container: vfContainer,
     reduced,
+    phone,
     // Keep the engine's native zoom-and-stabilize selection in the field.
     onPick: () => vfContainer.classList.add("is-selected"),
     onDeselect: () => vfContainer.classList.remove("is-selected"),
@@ -302,8 +308,7 @@ export function initOperatorWall({ reduced = false } = {}) {
 
   // No field (no WebGL2 / reduced-motion / narrow): show the scrollable grid.
   if (!field) {
-    section && section.classList.add("no-field");
-    wall.classList.remove("is-superseded");
+    showGrid();
     return { isLightboxOpen: () => lb && !lb.hidden, enter() {}, leave() {} };
   }
 
@@ -311,12 +316,35 @@ export function initOperatorWall({ reduced = false } = {}) {
   cells.forEach((cell) => {
     const img = cell.querySelector("img");
     if (img.complete && img.naturalWidth) return;
-    img.addEventListener("load", () => field.refreshAtlas(), { once: true });
+    img.addEventListener("load", () => field?.refreshAtlas(), { once: true });
   });
 
   let fieldOn = false;
+
+  function showGrid() {
+    prepareGrid();
+    section.classList.remove("field-live");
+    section.classList.add("no-field");
+    wall.classList.remove("is-superseded");
+  }
+
+  function activateField() {
+    if (field.activate() === false) fallBackToGrid();
+  }
+
+  function fallBackToGrid() {
+    setField(false);
+    field.destroy();
+    field = null;
+    showGrid();
+  }
+
+  vfContainer?.addEventListener("webglcontextlost", () => {
+    if (field && usingVoro) fallBackToGrid();
+  }, true);
+
   const setField = (on) => {
-    if (on === fieldOn) return;
+    if (!field || on === fieldOn) return;
     fieldOn = on;
     window.__archiveActive = on && !document.hidden;
     activeFieldEl.classList.toggle("is-active", on);
@@ -324,7 +352,7 @@ export function initOperatorWall({ reduced = false } = {}) {
     // This wall is only an accessibility/WebGL fallback. Never reveal it during
     // a normal field pause or the operator → hub fade from the live experience.
     wall.classList.add("is-superseded");
-    if (on && !document.hidden) field.activate();
+    if (on && !document.hidden) activateField();
     else {
       if (field.selected) field.deselect();
       field.deactivate();
@@ -334,18 +362,23 @@ export function initOperatorWall({ reduced = false } = {}) {
   // Tab changes pause GPU work without taking the logical operator route down.
   // Re-activate on return; using setField(false) here exposed the obsolete grid.
   document.addEventListener("visibilitychange", () => {
+    if (!field) return;
     if (document.hidden) {
       window.__archiveActive = false;
       if (field.selected) field.deselect();
       field.deactivate();
       section.classList.remove("kbd-grid");
     } else if (fieldOn) {
-      field.activate();
       window.__archiveActive = true;
+      activateField();
     }
   });
   // keyboard users: focusing a grid tile reveals the accessible grid over the field
-  wall.addEventListener("focusin", () => { if (fieldOn) section.classList.add("kbd-grid"); });
+  wall.addEventListener("focusin", () => {
+    if (!fieldOn) return;
+    prepareGrid();
+    section.classList.add("kbd-grid");
+  });
   wall.addEventListener("focusout", () => {
     if (!wall.contains(document.activeElement)) section.classList.remove("kbd-grid");
   });

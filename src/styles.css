@@ -154,6 +154,14 @@ body.hdri-on #bg { mix-blend-mode: normal; }
 #loader { align-items: flex-end; justify-content: flex-start; padding: clamp(1.25rem, 4vw, 3rem); }
 .loader-inner { display: grid; gap: 0.55rem; text-align: left; max-width: min(30rem, 72vw); }
 .loader-title { color: var(--muted); margin: 0; }
+.loader-skip {
+  position: absolute; right: max(1rem, env(safe-area-inset-right));
+  bottom: calc(0.75rem + env(safe-area-inset-bottom));
+  min-height: var(--tap-min); padding: 0.35rem 0.55rem;
+  border: 0; background: rgba(6, 7, 10, 0.8); color: var(--fg);
+  font: 0.68rem var(--font-text); letter-spacing: var(--track-label);
+  text-transform: uppercase; cursor: pointer;
+}
 .loader-feed {
   list-style: none; margin: 0; padding: 0;
   font-family: var(--font-text); font-size: 0.72rem; line-height: 1.7;
@@ -447,7 +455,7 @@ body[data-state="hub"] .ring-rail, body[data-state="hub"] .hub-readout { cursor:
 .op-vf {
   position: fixed; inset: 0; z-index: 4;
   width: 100vw; height: 100dvh;
-  opacity: 0; pointer-events: none;
+  opacity: 0; pointer-events: none; touch-action: none;
   transition: opacity 0.6s var(--ease-out);
 }
 .op-vf canvas { width: 100% !important; height: 100% !important; display: block; }
@@ -1213,43 +1221,63 @@ body[data-state="hub"] .ring-rail, body[data-state="hub"] .hub-readout { cursor:
   .scene--operator .op-back { top: 0.45rem; right: 0.45rem; }
 }
 
-/* Phones use the same instrument with room for thumb-sized controls. */
-.phone-layout.static-mode #hero::before {
-  content: ""; position: absolute; inset: 0;
-  background: linear-gradient(180deg, rgba(6, 7, 10, 0.86), transparent 58%, rgba(6, 7, 10, 0.65));
+/* Preserve the desktop edge controls and rail on touch-sized viewports. */
+.phone-layout .eyebrow-btn { min-height: var(--tap-min); }
+.phone-layout .hero-social a { min-height: var(--tap-min); }
+.phone-layout .scroll-prompt-wrap {
+  right: max(0.25rem, env(safe-area-inset-right));
+  top: 50%; bottom: auto; transform: translateY(-50%);
 }
 .phone-layout .scroll-prompt {
-  writing-mode: horizontal-tb; flex-direction: row; gap: 0.55rem;
-  min-height: var(--tap-min); min-width: var(--tap-min);
-  padding: 0.35rem 0.75rem; border: 1px solid var(--edge-hot);
-  background: var(--bg); font-size: 0.73rem;
+  writing-mode: vertical-rl; flex-direction: column; gap: 0.55rem;
+  min-width: var(--tap-min); min-height: var(--tap-min);
+  padding: 0.4rem 0; font-size: 0.68rem;
 }
+.phone-layout .scroll-prompt-label { max-width: none; font-size: inherit; }
+.phone-layout .scroll-prompt-label::after { content: none; }
 .phone-layout .ring-rail {
+  top: 50%; right: max(0.55rem, env(safe-area-inset-right)); left: auto; bottom: auto;
+  width: min(43vw, 13rem); max-width: none;
+  max-height: calc(100dvh - 8rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  transform: translateY(-50%); grid-template-columns: minmax(0, 1fr);
+  gap: 0.65rem; padding: 0.25rem 0.3rem 0.25rem 0.5rem;
+  border: 0; text-align: right; overflow-y: auto; overscroll-behavior: contain;
+  background: linear-gradient(90deg, transparent, rgba(6, 7, 10, 0.66));
+  backdrop-filter: none; -webkit-backdrop-filter: none;
   scrollbar-width: thin; scrollbar-color: var(--edge-hot) transparent;
 }
+.phone-layout .ring-group {
+  min-width: 0; gap: 0; padding: 0 0.65rem 0 0;
+  border-right: 1px solid var(--edge); background: none;
+}
+.phone-layout .ring-group[data-active="true"] { border-right-color: var(--white-hot); }
+.phone-layout .ring-group-label { font-size: 0.55rem; color: var(--chrome-base); }
+.phone-layout .mark-btn {
+  width: 100%; min-height: var(--tap-min); padding: 0.2rem 0;
+  color: var(--chrome-hi); font-size: 0.72rem; text-align: right;
+}
+.phone-layout .mark-btn::before { display: block; right: -0.65rem; }
+.phone-layout .mark-btn[data-armed="true"] { color: var(--white-hot); }
 .phone-layout .hub-gallery {
   display: block; position: fixed; z-index: 5;
-  top: max(0.65rem, env(safe-area-inset-top, 0px));
-  right: max(0.75rem, env(safe-area-inset-right, 0px));
-  min-height: var(--tap-min); padding: 0.4rem 0.65rem;
-  border: 1px solid var(--edge-hot); background: var(--bg); color: var(--fg);
-  font: 0.75rem var(--font-text); cursor: pointer;
-}
-.phone-layout .hub-readout {
-  top: calc(0.8rem + env(safe-area-inset-top, 0px)); bottom: auto;
-  left: max(0.75rem, env(safe-area-inset-left, 0px));
+  top: calc(0.35rem + env(safe-area-inset-top));
+  right: max(0.55rem, env(safe-area-inset-right));
+  min-height: var(--tap-min); padding: 0.3rem 0.35rem;
+  border: 0; background: none; color: var(--fg);
+  font: 0.65rem var(--font-text); letter-spacing: var(--track-label);
+  text-transform: uppercase; cursor: pointer;
 }
 .phone-layout .hub-hint {
-  top: calc(3.05rem + env(safe-area-inset-top, 0px)); right: auto;
-  left: max(0.75rem, env(safe-area-inset-left, 0px));
-  padding: 0; text-align: left; font-size: 0.6rem; color: var(--chrome-base);
+  top: calc(3rem + env(safe-area-inset-top));
+  right: max(0.55rem, env(safe-area-inset-right));
+  max-width: 46vw; padding: 0; text-align: right;
+  font-size: 0.51rem; white-space: normal;
+}
+.phone-layout .hub-readout {
+  top: auto; bottom: calc(0.8rem + env(safe-area-inset-bottom));
+  left: max(0.75rem, env(safe-area-inset-left));
 }
 .phone-layout.static-mode :is(.hub-hint, .hub-readout) { display: none; }
-.phone-layout .mark-btn {
-  min-height: var(--tap-min); font-size: 0.75rem; color: var(--chrome-hi);
-}
-.phone-layout .mark-btn[data-armed="true"] { color: var(--white-hot); }
-.phone-layout .ring-group-label { color: var(--chrome-base); font-size: 0.6rem; }
 .phone-layout .daemon-panel {
   align-content: safe center; overflow-y: auto; overscroll-behavior: contain;
 }
@@ -1257,39 +1285,20 @@ body[data-state="hub"] .ring-rail, body[data-state="hub"] .hub-readout { cursor:
 .phone-layout .daemon-dot { width: var(--tap-min); height: var(--tap-min); }
 .phone-layout .daemon-cta { min-height: var(--tap-min); }
 .phone-layout .scene--operator .op-back {
-  top: max(0.55rem, env(safe-area-inset-top, 0px));
-  right: max(0.55rem, env(safe-area-inset-right, 0px));
+  top: calc(0.35rem + env(safe-area-inset-top));
+  right: max(0.55rem, env(safe-area-inset-right));
 }
 
 @media (max-width: 700px) and (min-height: 541px) {
-  .phone-layout .hero-inner {
-    top: 23%; right: var(--hero-edge-inset); gap: 0.3rem;
+  .phone-layout .hero-meta-wrap { width: calc(100vw - 1.5rem); }
+  .phone-layout .hero-meta {
+    display: flex; gap: clamp(0.45rem, 2.35vw, 1rem);
+    font-size: clamp(0.53rem, 2.3vw, 0.66rem); letter-spacing: 0.12em;
   }
-  .phone-layout .eyebrow-btn {
-    min-height: var(--tap-min); color: var(--chrome-base);
-  }
-  .phone-layout .hero-social a { min-height: var(--tap-min); font-size: 0.65rem; color: var(--chrome-base); }
-  .phone-layout .scroll-prompt-wrap { right: var(--hero-edge-inset); bottom: calc(4.1rem + env(safe-area-inset-bottom, 0px)); }
-  .phone-layout .scroll-prompt-label { max-width: none; font-size: inherit; }
-  .phone-layout .scroll-prompt-label::after { content: none; }
-  .phone-layout .ring-rail { max-height: 48dvh; background: rgba(6, 7, 10, 0.93); }
-  .phone-layout .mark-btn { text-align: center; letter-spacing: 0; }
-}
-
-@media (max-height: 540px) {
-  .phone-layout .scroll-prompt-wrap {
-    top: auto; right: max(0.55rem, env(safe-area-inset-right, 0px));
-    bottom: calc(2.4rem + env(safe-area-inset-bottom, 0px)); transform: none;
-  }
-  .phone-layout .ring-rail {
-    left: auto; bottom: calc(0.4rem + env(safe-area-inset-bottom, 0px)); top: auto;
-    width: min(48vw, 25rem); max-width: none; max-height: calc(100dvh - 4.25rem - env(safe-area-inset-bottom, 0px));
-    grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start;
-    transform: none; opacity: 1; background: rgba(6, 7, 10, 0.93);
-  }
-  .phone-layout .ring-group { min-width: 0; padding-inline: 0.3rem; }
-  .phone-layout .mark-btn { text-align: center; letter-spacing: 0; overflow-wrap: anywhere; }
-  .phone-layout .mark-btn::before { display: none; }
+  .phone-layout .hero-meta b { margin-right: 0.1rem; }
+  .phone-layout .hero-inner { top: 50%; right: 3.15rem; gap: 0.45rem; }
+  .phone-layout .hero-tagline { text-shadow: 0 1px 10px #06070a; }
+  .phone-layout .hero-social a { font-size: 0.65rem; }
 }
 
 @media (min-width: 1600px) {

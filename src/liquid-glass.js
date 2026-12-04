@@ -203,8 +203,8 @@ function linkProgram(gl, vs, fs) {
   return prog;
 }
 
-/** @param {{ shell: HTMLElement, sourceCanvas: HTMLCanvasElement, reduced?: boolean }} opts */
-export function createLiquidGlass({ shell, sourceCanvas, reduced = false }) {
+/** @param {{ shell: HTMLElement, sourceCanvas: HTMLCanvasElement, reduced?: boolean, phone?: boolean }} opts */
+export function createLiquidGlass({ shell, sourceCanvas, reduced = false, phone = false }) {
   const canvas = shell.querySelector("[data-daemon-glass]");
   if (!canvas || !sourceCanvas) return null;
 
@@ -250,13 +250,14 @@ export function createLiquidGlass({ shell, sourceCanvas, reduced = false }) {
   let raf = 0;
   let startedAt = performance.now();
   let tilt = [0, 0];
+  let lastDraw = -Infinity;
 
   function cardRect() {
     return shell.getBoundingClientRect();
   }
 
   function resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, phone ? 1 : 2);
     const rect = cardRect();
     const w = Math.max(1, Math.round(rect.width * dpr));
     const h = Math.max(1, Math.round(rect.height * dpr));
@@ -272,6 +273,8 @@ export function createLiquidGlass({ shell, sourceCanvas, reduced = false }) {
   function draw(now) {
     if (!active) return;
     raf = requestAnimationFrame(draw);
+    if (document.hidden || (phone && now - lastDraw < 32)) return;
+    lastDraw = now;
 
     const rect = cardRect();
     if (rect.width < 2 || rect.height < 2) return;
@@ -322,6 +325,7 @@ export function createLiquidGlass({ shell, sourceCanvas, reduced = false }) {
       if (active) return;
       active = true;
       startedAt = performance.now();
+      lastDraw = -Infinity;
       resize();
       raf = requestAnimationFrame(draw);
     },

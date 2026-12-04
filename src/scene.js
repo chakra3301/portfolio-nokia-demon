@@ -337,7 +337,7 @@ const POST_FRAG = /* glsl */ `
   }
 `;
 
-export function createInstrument(canvas, { reduced = false, context } = {}) {
+export function createInstrument(canvas, { reduced = false, context, phone = false } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, context, antialias: false, powerPreference: "high-performance", alpha: false });
   const dprCap = window.matchMedia("(pointer: coarse)").matches ? 1.25 : 1.75;
   const nativeRatio = () => Math.min(window.devicePixelRatio || 1, dprCap);
@@ -542,6 +542,7 @@ export function createInstrument(canvas, { reduced = false, context } = {}) {
     renderer.setPixelRatio(budgetPixelRatio(w, h, nativeRatio(), INSTRUMENT_MAX_PIXELS));
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
+    camera.zoom = phone ? Math.max(0.55, Math.min(1, camera.aspect * 1.3)) : 1;
     camera.updateProjectionMatrix();
     const pr = renderer.getPixelRatio();
     rt.setSize(Math.floor(w * pr), Math.floor(h * pr));

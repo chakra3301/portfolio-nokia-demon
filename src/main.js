@@ -46,20 +46,14 @@ const scenes = {
 };
 
 let instrument;
-let animationUnavailable = false;
-let phoneAnimationPending = false;
 
 async function loadAnimatedInstrument() {
   try {
     const { createInstrument } = await import("./scene.js");
-    // The index works while the phone loads WebGL. Leave its still renderer
-    // in place if the visitor has already opened a project or the gallery.
-    if (phone && state !== "hub") return false;
     canvas.hidden = false;
     const context = canvas.getContext("webgl2", { alpha: false, antialias: false, powerPreference: phone ? "default" : "high-performance" });
     if (context) {
-      const animated = createInstrument(canvas, { context });
-      instrument?.dispose();
+      const animated = createInstrument(canvas, { context, phone });
       instrument = animated;
       reduced = false;
       document.documentElement.classList.remove("static-mode");
@@ -71,7 +65,6 @@ async function loadAnimatedInstrument() {
     console.warn("Instrument unavailable; using its still frames.", error);
   }
   canvas.hidden = true;
-  animationUnavailable = true;
   return false;
 }
 
@@ -79,7 +72,7 @@ function useStillInstrument() {
   document.documentElement.classList.add("static-mode");
   instrument = createStaticInstrument(canvas);
   if (import.meta.env.DEV) window.__instrument = instrument;
-  if (!phone) $(".hub-hint").textContent = "select a process · scroll down for the gallery";
+  $(".hub-hint").textContent = phone ? "Select a process" : "select a process · scroll down for the gallery";
 }
 
 // Daemon backdrops are route-level features. Loading them during the cold boot
@@ -116,12 +109,12 @@ const daemonShell = () => document.querySelector(".daemon-card-shell");
 let liquidGlass = null;
 let liquidGlassPromise = null;
 function ensureLiquidGlass() {
-  if (reduced || phone) return Promise.resolve(null);
+  if (reduced) return Promise.resolve(null);
   if (liquidGlass) return Promise.resolve(liquidGlass);
   if (!liquidGlassPromise) {
     liquidGlassPromise = import("./liquid-glass.js")
       .then(({ createLiquidGlass }) => {
-        liquidGlass = createLiquidGlass({ shell: daemonShell(), sourceCanvas: canvas, reduced });
+        liquidGlass = createLiquidGlass({ shell: daemonShell(), sourceCanvas: canvas, reduced, phone });
         return liquidGlass;
       })
       .catch(() => null);
@@ -239,6 +232,7 @@ const SCRAMBLE_GLYPHS = [..."アイウエオカキクケコサシスセタチツ
 const randGlyph = () => SCRAMBLE_GLYPHS[(Math.random() * SCRAMBLE_GLYPHS.length) | 0];
 const FIXED_CH = (ch) => ch === " " || ch === "\n";
 // the invocation shown under the name before it resolves to the real tagline
+const HERO_TAGLINE = $(".hero-tagline").textContent.trim().replace(/\s+/g, " ");
 const HERO_INVOCATION = "WISDOM\n\nYOU ARE A BEING UNTO YOURSELF\nYOU ARE A LAW UNTO YOURSELF\nEACH INTELLIGENCE IS HOLY\nFOR ALL THAT LIVES IS HOLY";
 
 // decode: every char flickers through glyphs then locks in a random order
@@ -281,6 +275,8 @@ function launch() {
   if (!loaderEls || loaderEls.launched) return;
   loaderEls.launched = true;
   window.removeEventListener("keydown", onSkip);
+  clearTimeout(loaderEls.deadline);
+  $(".loader-skip").hidden = true;
   if (!burnCaptured) { instrument.captureBurn(); burnCaptured = true; }
   loaderEls.video.pause();
   goHero({ fromLoader: true });
@@ -289,6 +285,10 @@ function onSkip(e) { // keyboard operators can skip straight in (past the messag
   if (e.target instanceof Element && e.target.closest("a, button, input, select, textarea")) return;
   if (!["Enter", " ", "Escape"].includes(e.key)) return;
   e.preventDefault();
+  skipLoader();
+}
+
+function skipLoader() {
   loaderEls?.revealTl?.kill();
   gsap.set("[data-flash]", { opacity: 0 });
   launch();
@@ -304,6 +304,9 @@ function runLoader() {
   instrument.setAscii(true);          // render the boot footage as a character/glyph dither
   instrument.videoAmtU.value = 1.0;   // full footage luminance drives the glyph grid
   window.addEventListener("keydown", onSkip);
+  $(".loader-skip").hidden = false;
+  // A stopped network stream must not keep the portfolio behind the intro.
+  loaderEls.deadline = setTimeout(launch, 10_000);
 
   // footage ends → hold the frame, then into the hero
   video.addEventListener("ended", () => {
@@ -313,8 +316,10 @@ function runLoader() {
   }, { once: true });
 
   video.play().then(() => {
-    loaderEls.usingVideo = true;
+    if (loaderEls.launched) video.pause();
+    else loaderEls.usingVideo = true;
   }).catch(() => {
+    if (loaderEls.launched) return;
     // autoplay blocked → timed boot feed over the plain instrument, then launch
     instrument.setAscii(false); instrument.setChromeVisible(true); instrument.videoAmtU.value = 0;
     const obj = { v: 0 };
@@ -328,7 +333,7 @@ function runLoader() {
 
 // ── hero (2.2) ────────────────────────────────────────────────────────────────
 function ensureUnicornBg() {
-  if (phone || reduced || unicornBg || navigator.connection?.saveData) return;
+  if (reduced || unicornBg || navigator.connection?.saveData) return;
   const mount = $("#unicorn-bg");
   if (!mount) return;
   mountUnicornBg(mount).then((bg) => {
@@ -354,9 +359,9 @@ function goHero({ fromLoader = false } = {}) {
   showScene("hero");
   setState("hero");
   announce("Hero. Enter the instrument to reach the astrolabe.");
-  if (!phone && !reduced && !compactViewport.matches) {
+  if (!reduced && (!compactViewport.matches || (phone && window.innerHeight > 540))) {
     const tagline = $(".hero-tagline");
-    const realText = tagline.textContent.replace(/\s+/g, " ").trim();
+    const realText = HERO_TAGLINE;
     // measure both heights up front so the column stays put while the taller invocation shows
     const invocation = HERO_INVOCATION;
     tagline.style.whiteSpace = "pre-line";
@@ -374,9 +379,6 @@ function goHero({ fromLoader = false } = {}) {
       if (state === "hero") runTaglineInvocation(tagline, realText, realH, invocation);
     });
   } else {
-    // Compact screens already carry substantial spatial motion in the canvas.
-    // Reveal the useful navigation and real tagline immediately instead of
-    // making slower phones wait through the desktop invocation sequence.
     gsap.set("[data-reveal]", { opacity: 1, y: 0 });
   }
 }
@@ -406,7 +408,7 @@ function ensureOperatorWall() {
   if (!opWallPromise) {
     opWallPromise = import("./operator-wall.js")
       .then(({ initOperatorWall }) => {
-        opWall = initOperatorWall({ reduced: reduced || phone });
+        opWall = initOperatorWall({ reduced, phone });
         return opWall;
       })
       .catch(() => null);
@@ -425,17 +427,8 @@ function goHub() {
   // NOTE: do not clear `locked` here. When we return from a daemon the same glyph
   // is still under the reticle; the latch below releases only once it leaves the
   // gate, so we don't instantly re-lock and warp straight back in.
+  if (phone && !reduced) $(".hub-hint").textContent = "Drag a ring to dial one in";
   announce(reduced ? "Astrolabe. Select a project from the index." : "Astrolabe. Select a project from the index, or drag a ring to align a glyph under the reticle.");
-  if (phone && reduced && !prefersReducedMotion && !animationUnavailable && !phoneAnimationPending) {
-    phoneAnimationPending = true;
-    loadAnimatedInstrument().then((ready) => {
-      phoneAnimationPending = false;
-      if (ready) {
-        $(".hub-hint").textContent = "Drag a ring to dial one in";
-        setState("hub");
-      }
-    });
-  }
 }
 
 function updateReticle() {
@@ -751,7 +744,7 @@ let dragRing = null;
 let dragX = 0;
 
 function onPointerDown(e) {
-  if (state !== "hub" || reduced) return;
+  if (state !== "hub" || reduced || e.pointerType === "touch") return;
   if (e.target.closest && e.target.closest(".ring-rail, .daemon-back, button, a")) return;
   if (!instrument.activeRing) return;
   dragRing = instrument.activeRing;
@@ -784,7 +777,7 @@ function onKey(e) {
 // pointer → arm the ring under the cursor (desktop); drive an active drag
 function onPointer(e) {
   instrument.onPointerMove(e);
-  if (state !== "hub") return;
+  if (state !== "hub" || e.pointerType === "touch") return;
   if (dragRing) {
     const dx = e.clientX - dragX;
     dragX = e.clientX;
@@ -806,12 +799,17 @@ let touchTarget = null;
 let touchGestureConsumed = false;
 let touchNativeScroll = false;
 function onTouchStart(e) {
-  if (e.touches.length !== 1) { onTouchEnd(); return; }
+  if (e.touches.length !== 1 || e.target.closest?.(".op-vf.is-active")) { onTouchEnd(); return; }
   touchY = e.touches[0].clientY;
   touchX = e.touches[0].clientX;
   touchTarget = e.target;
   touchGestureConsumed = false;
   touchNativeScroll = false;
+  if (state === "hub" && !reduced && !touchTarget.closest?.(".ring-rail, button, a")) {
+    const nx = touchX / window.innerWidth * 2 - 1;
+    const ny = 1 - touchY / window.innerHeight * 2;
+    instrument.setActiveRing(instrument.ringOfPointer(nx, ny));
+  }
 }
 function onTouchMove(e) {
   if (touchY == null || e.touches.length !== 1) return;
@@ -869,6 +867,7 @@ function wireControls() {
     goHub();
     requestAnimationFrame(() => $("#projects-index")?.focus());
   });
+  $(".loader-skip").addEventListener("click", skipLoader);
   window.addEventListener("wheel", onWheel, { passive: false });
   window.addEventListener("keydown", onKey);
   window.addEventListener("pointermove", onPointer);
@@ -885,9 +884,9 @@ function wireControls() {
 
 // ── go ────────────────────────────────────────────────────────────────────────
 async function boot() {
-  if (!phone && !prefersReducedMotion) await loadAnimatedInstrument();
-  if (!instrument) useStillInstrument();
   $("#main").hidden = false;
+  if (!prefersReducedMotion) await loadAnimatedInstrument();
+  if (!instrument) useStillInstrument();
   wireControls();
   if (reduced) goHero();
   else runLoader();

@@ -26,14 +26,16 @@ export class AutoTicker extends CustomEventTarget {
     if (this.running) return
     this.running = true
     this.init()
-    requestAnimationFrame(this.tick)
+    this.frame = requestAnimationFrame(this.tick)
   }
 
   stop() {
+    cancelAnimationFrame(this.frame)
     this.running = false
   }
 
   kill() {
+    this.stop()
     this.killed = true
   }
 
@@ -42,7 +44,7 @@ export class AutoTicker extends CustomEventTarget {
     this.fpsGraph?.end()
     this.fpsGraph?.begin()
 
-    requestAnimationFrame(this.tick)
+    this.frame = requestAnimationFrame(this.tick)
 
     // update metrics
     const currentTime = performance.now()

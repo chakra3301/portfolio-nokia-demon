@@ -35,7 +35,7 @@ export default class Display {
 
   handleRendererCompatibility() {
     const media = this.globalConfig.media
-    if (!media?.enabled) return
+    if (!media?.enabled || !media.versions.some(({ type }) => !type || type === "compressed-grid")) return
 
     const compressionFormats = {
       dds: 'WEBGL_compressed_texture_s3tc',
