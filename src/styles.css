@@ -82,32 +82,6 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-/* Phone availability page: first paint, without loading the instrument. */
-.phone-only body { overflow-y: auto; }
-.device-notice {
-  min-height: 100svh;
-  display: flex;
-  flex-direction: column;
-  gap: 2rem;
-  padding: max(1.5rem, env(safe-area-inset-top)) max(1.5rem, env(safe-area-inset-right))
-    max(1.5rem, env(safe-area-inset-bottom)) max(1.5rem, env(safe-area-inset-left));
-  background: radial-gradient(ellipse at 20% 45%, color-mix(in srgb, var(--chrome-base) 7%, transparent), transparent 65%);
-}
-.device-brand, .device-kicker, .device-domain { margin: 0; font-size: 0.68rem; letter-spacing: 0.16em; }
-.device-brand { color: var(--chrome-hi); }
-.device-notice-copy { width: min(100%, 27rem); margin: auto 0; }
-.device-kicker { color: var(--muted); text-transform: uppercase; }
-.device-notice h1 {
-  margin: 1.1rem 0 1.2rem;
-  max-width: 13ch;
-  font-size: clamp(1.8rem, 7vw, 2.7rem);
-  font-weight: 400;
-  line-height: 1.18;
-  letter-spacing: -0.055em;
-}
-.device-notice-copy > p:last-child { max-width: 27ch; margin: 0; font-size: 0.84rem; line-height: 1.7; color: var(--chrome-base); }
-.device-domain { color: var(--muted); font-size: 0.62rem; letter-spacing: 0.04em; }
-
 /* ── background layers ─────────────────────────────────────────────────────── */
 #unicorn-bg {
   position: fixed; inset: 0; z-index: 0;
@@ -433,6 +407,7 @@ body.hdri-on #bg { mix-blend-mode: normal; }
   background: none;
   text-align: right; white-space: nowrap; pointer-events: none;
 }
+.hub-gallery { display: none; }
 
 /* grabbing a ring */
 body[data-state="hub"] { cursor: grab; }
@@ -1089,6 +1064,7 @@ body[data-state="hub"] .ring-rail, body[data-state="hub"] .hub-readout { cursor:
   .scroll-prompt-label::after { content: "enter"; font-size: 0.57rem; }
 
   .ring-rail {
+    top: auto; right: 0; bottom: 0; left: 0; max-width: none; transform: none;
     grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr) minmax(0, 1.35fr);
     max-height: 42dvh; overflow-y: auto; overscroll-behavior: contain;
     padding-inline: max(0.35rem, env(safe-area-inset-left, 0px));
@@ -1235,6 +1211,85 @@ body[data-state="hub"] .ring-rail, body[data-state="hub"] .hub-readout { cursor:
   }
 
   .scene--operator .op-back { top: 0.45rem; right: 0.45rem; }
+}
+
+/* Phones use the same instrument with room for thumb-sized controls. */
+.phone-layout.static-mode #hero::before {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(6, 7, 10, 0.86), transparent 58%, rgba(6, 7, 10, 0.65));
+}
+.phone-layout .scroll-prompt {
+  writing-mode: horizontal-tb; flex-direction: row; gap: 0.55rem;
+  min-height: var(--tap-min); min-width: var(--tap-min);
+  padding: 0.35rem 0.75rem; border: 1px solid var(--edge-hot);
+  background: var(--bg); font-size: 0.73rem;
+}
+.phone-layout .ring-rail {
+  scrollbar-width: thin; scrollbar-color: var(--edge-hot) transparent;
+}
+.phone-layout .hub-gallery {
+  display: block; position: fixed; z-index: 5;
+  top: max(0.65rem, env(safe-area-inset-top, 0px));
+  right: max(0.75rem, env(safe-area-inset-right, 0px));
+  min-height: var(--tap-min); padding: 0.4rem 0.65rem;
+  border: 1px solid var(--edge-hot); background: var(--bg); color: var(--fg);
+  font: 0.75rem var(--font-text); cursor: pointer;
+}
+.phone-layout .hub-readout {
+  top: calc(0.8rem + env(safe-area-inset-top, 0px)); bottom: auto;
+  left: max(0.75rem, env(safe-area-inset-left, 0px));
+}
+.phone-layout .hub-hint {
+  top: calc(3.05rem + env(safe-area-inset-top, 0px)); right: auto;
+  left: max(0.75rem, env(safe-area-inset-left, 0px));
+  padding: 0; text-align: left; font-size: 0.6rem; color: var(--chrome-base);
+}
+.phone-layout.static-mode :is(.hub-hint, .hub-readout) { display: none; }
+.phone-layout .mark-btn {
+  min-height: var(--tap-min); font-size: 0.75rem; color: var(--chrome-hi);
+}
+.phone-layout .mark-btn[data-armed="true"] { color: var(--white-hot); }
+.phone-layout .ring-group-label { color: var(--chrome-base); font-size: 0.6rem; }
+.phone-layout .daemon-panel {
+  align-content: safe center; overflow-y: auto; overscroll-behavior: contain;
+}
+.phone-layout .daemon-body { font-size: 0.85rem; }
+.phone-layout .daemon-dot { width: var(--tap-min); height: var(--tap-min); }
+.phone-layout .daemon-cta { min-height: var(--tap-min); }
+.phone-layout .scene--operator .op-back {
+  top: max(0.55rem, env(safe-area-inset-top, 0px));
+  right: max(0.55rem, env(safe-area-inset-right, 0px));
+}
+
+@media (max-width: 700px) and (min-height: 541px) {
+  .phone-layout .hero-inner {
+    top: 23%; right: var(--hero-edge-inset); gap: 0.3rem;
+  }
+  .phone-layout .eyebrow-btn {
+    min-height: var(--tap-min); color: var(--chrome-base);
+  }
+  .phone-layout .hero-social a { min-height: var(--tap-min); font-size: 0.65rem; color: var(--chrome-base); }
+  .phone-layout .scroll-prompt-wrap { right: var(--hero-edge-inset); bottom: calc(4.1rem + env(safe-area-inset-bottom, 0px)); }
+  .phone-layout .scroll-prompt-label { max-width: none; font-size: inherit; }
+  .phone-layout .scroll-prompt-label::after { content: none; }
+  .phone-layout .ring-rail { max-height: 48dvh; background: rgba(6, 7, 10, 0.93); }
+  .phone-layout .mark-btn { text-align: center; letter-spacing: 0; }
+}
+
+@media (max-height: 540px) {
+  .phone-layout .scroll-prompt-wrap {
+    top: auto; right: max(0.55rem, env(safe-area-inset-right, 0px));
+    bottom: calc(2.4rem + env(safe-area-inset-bottom, 0px)); transform: none;
+  }
+  .phone-layout .ring-rail {
+    left: auto; bottom: calc(0.4rem + env(safe-area-inset-bottom, 0px)); top: auto;
+    width: min(48vw, 25rem); max-width: none; max-height: calc(100dvh - 4.25rem - env(safe-area-inset-bottom, 0px));
+    grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start;
+    transform: none; opacity: 1; background: rgba(6, 7, 10, 0.93);
+  }
+  .phone-layout .ring-group { min-width: 0; padding-inline: 0.3rem; }
+  .phone-layout .mark-btn { text-align: center; letter-spacing: 0; overflow-wrap: anywhere; }
+  .phone-layout .mark-btn::before { display: none; }
 }
 
 @media (min-width: 1600px) {

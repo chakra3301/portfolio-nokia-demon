@@ -437,7 +437,6 @@ export function createInstrument(canvas, { reduced = false, context } = {}) {
 
   // ── loader footage → dithered b&w material, plus a frozen last-frame ghost ──
   const video = document.createElement("video");
-  video.src = "/loader.mp4";
   video.muted = true; video.defaultMuted = true; video.loop = false; video.playsInline = true;
   video.preload = "auto"; video.setAttribute("muted", ""); video.setAttribute("playsinline", "");
   video.setAttribute("aria-hidden", "true");

@@ -165,11 +165,11 @@ disposed on exit. Reduced motion uses a captured still of the original project s
 
 ## Accessibility & performance
 
-- Phones show **“Only available on desktop.”** before the portfolio initializes.
-  `src/boot.js` identifies phone UAs and phone-sized touch screens in either
-  orientation, including Safari's desktop-site mode. Three.js, GSAP, the boot
-  video, third-party background, and gallery assets are not fetched on phones.
-  Desktop access is independent of the browser window's width. Detection checks:
+- Phones open straight to the hero with a still of the instrument. The project
+  index has larger touch targets and starts the live instrument when WebGL is
+  available. The artwork gallery opens as a scrollable grid. The boot
+  video, external ambient renderer, and live glass effect are skipped on phones.
+  Phone detection covers both orientations, including Safari's desktop-site mode:
   `node --test tools/test-device-support.mjs`.
 - On desktop, `prefers-reduced-motion` and unavailable WebGL retain the same hero, project
   index, detail cards, and gallery navigation. Decorative scenes use locally

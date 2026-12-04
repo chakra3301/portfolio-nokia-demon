@@ -11,20 +11,30 @@
  * Reduced motion retains the same interface with still decorative backdrops.
  */
 import gsap from "gsap";
-import { createInstrument } from "./scene.js";
 import { createStaticInstrument } from "./static-instrument.js";
 import { mountUnicornBg } from "./unicorn-bg.js";
 import { PROJECTS, PROJECT_BY_ID, RINGS } from "./data.js";
 import { createWheelGesture } from "./wheel-gesture.js";
 import { createFrameLimiter } from "./render-budget.js";
+import { isPhoneDevice } from "./device-support.js";
 
-let reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+let reduced = true;
 const coarsePointer = window.matchMedia("(pointer: coarse)").matches;
+const phone = isPhoneDevice({
+  userAgent: navigator.userAgent,
+  mobile: navigator.userAgentData?.mobile,
+  maxTouchPoints: navigator.maxTouchPoints,
+  coarsePointer,
+  screenWidth: screen.width,
+  screenHeight: screen.height,
+});
 const compactViewport = window.matchMedia("(max-width: 700px), (max-height: 540px)");
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
 const body = document.body;
+document.documentElement.classList.toggle("phone-layout", phone);
 const canvas = $("#bg");
 const statusEl = $("#status");
 const scenes = {
@@ -36,21 +46,42 @@ const scenes = {
 };
 
 let instrument;
-if (!reduced) {
+let animationUnavailable = false;
+let phoneAnimationPending = false;
+
+async function loadAnimatedInstrument() {
   try {
-    // Test the actual canvas before Three.js can abort the whole application.
-    const context = canvas.getContext("webgl2", { alpha: false, antialias: false, powerPreference: "high-performance" });
-    if (context) instrument = createInstrument(canvas, { context });
+    const { createInstrument } = await import("./scene.js");
+    // The index works while the phone loads WebGL. Leave its still renderer
+    // in place if the visitor has already opened a project or the gallery.
+    if (phone && state !== "hub") return false;
+    canvas.hidden = false;
+    const context = canvas.getContext("webgl2", { alpha: false, antialias: false, powerPreference: phone ? "default" : "high-performance" });
+    if (context) {
+      const animated = createInstrument(canvas, { context });
+      instrument?.dispose();
+      instrument = animated;
+      reduced = false;
+      document.documentElement.classList.remove("static-mode");
+      if (import.meta.env.DEV) window.__instrument = instrument;
+      requestAnimationFrame(tick);
+      return true;
+    }
   } catch (error) {
     console.warn("Instrument unavailable; using its still frames.", error);
   }
+  canvas.hidden = true;
+  animationUnavailable = true;
+  return false;
 }
-if (!instrument) {
-  reduced = true;
+
+function useStillInstrument() {
   document.documentElement.classList.add("static-mode");
   instrument = createStaticInstrument(canvas);
-  $(".hub-hint").textContent = "select a process · scroll down for the gallery";
+  if (import.meta.env.DEV) window.__instrument = instrument;
+  if (!phone) $(".hub-hint").textContent = "select a process · scroll down for the gallery";
 }
+
 // Daemon backdrops are route-level features. Loading them during the cold boot
 // made every visitor parse every effect (and construct hidden canvases) before
 // the loader title could paint. Fetch only the selected process during its warp.
@@ -80,12 +111,12 @@ function ensureFx(id) {
   return fxPromises[id];
 }
 const activeFx = () => Object.values(fxRegistry).filter((fx) => fx.active);
-if (import.meta.env.DEV) { window.__fx = fxRegistry; window.__instrument = instrument; } // debug hooks (dev only)
+if (import.meta.env.DEV) window.__fx = fxRegistry;
 const daemonShell = () => document.querySelector(".daemon-card-shell");
 let liquidGlass = null;
 let liquidGlassPromise = null;
 function ensureLiquidGlass() {
-  if (reduced) return Promise.resolve(null);
+  if (reduced || phone) return Promise.resolve(null);
   if (liquidGlass) return Promise.resolve(liquidGlass);
   if (!liquidGlassPromise) {
     liquidGlassPromise = import("./liquid-glass.js")
@@ -252,7 +283,7 @@ function launch() {
   window.removeEventListener("keydown", onSkip);
   if (!burnCaptured) { instrument.captureBurn(); burnCaptured = true; }
   loaderEls.video.pause();
-  goHero();
+  goHero({ fromLoader: true });
 }
 function onSkip(e) { // keyboard operators can skip straight in (past the message too)
   if (e.target instanceof Element && e.target.closest("a, button, input, select, textarea")) return;
@@ -266,6 +297,7 @@ function onSkip(e) { // keyboard operators can skip straight in (past the messag
 function runLoader() {
   const feed = $("[data-feed]");
   const video = instrument.loaderVideo;
+  video.src = "/loader.mp4";
   body.dataset.state = "loader";
   loaderEls = { feed, video, usingVideo: false, step: 0, launched: false };
   instrument.setChromeVisible(false); // loader shows only the footage, as a glyph grid
@@ -296,7 +328,7 @@ function runLoader() {
 
 // ── hero (2.2) ────────────────────────────────────────────────────────────────
 function ensureUnicornBg() {
-  if (reduced || unicornBg || navigator.connection?.saveData) return;
+  if (phone || reduced || unicornBg || navigator.connection?.saveData) return;
   const mount = $("#unicorn-bg");
   if (!mount) return;
   mountUnicornBg(mount).then((bg) => {
@@ -311,18 +343,18 @@ function ensureUnicornBg() {
   }).catch(() => {});
 }
 
-function goHero() {
+function goHero({ fromLoader = false } = {}) {
   ensureUnicornBg();
   instrument.setChromeVisible(true); // instrument emerges as the glyph grid dissolves
   instrument.setAscii(false);
-  if (!reduced) {
+  if (fromLoader) {
     gsap.to(instrument.videoAmtU, { value: 0, duration: 0.6, ease: "power2.inOut" });
     gsap.to(instrument.videoBurnU, { value: 0.12, duration: 1.2, ease: "power2.out" }); // last frame burns in faintly
   }
   showScene("hero");
   setState("hero");
   announce("Hero. Enter the instrument to reach the astrolabe.");
-  if (!reduced && !compactViewport.matches) {
+  if (!phone && !reduced && !compactViewport.matches) {
     const tagline = $(".hero-tagline");
     const realText = tagline.textContent.replace(/\s+/g, " ").trim();
     // measure both heights up front so the column stays put while the taller invocation shows
@@ -374,7 +406,7 @@ function ensureOperatorWall() {
   if (!opWallPromise) {
     opWallPromise = import("./operator-wall.js")
       .then(({ initOperatorWall }) => {
-        opWall = initOperatorWall({ reduced });
+        opWall = initOperatorWall({ reduced: reduced || phone });
         return opWall;
       })
       .catch(() => null);
@@ -394,6 +426,16 @@ function goHub() {
   // is still under the reticle; the latch below releases only once it leaves the
   // gate, so we don't instantly re-lock and warp straight back in.
   announce(reduced ? "Astrolabe. Select a project from the index." : "Astrolabe. Select a project from the index, or drag a ring to align a glyph under the reticle.");
+  if (phone && reduced && !prefersReducedMotion && !animationUnavailable && !phoneAnimationPending) {
+    phoneAnimationPending = true;
+    loadAnimatedInstrument().then((ready) => {
+      phoneAnimationPending = false;
+      if (ready) {
+        $(".hub-hint").textContent = "Drag a ring to dial one in";
+        setState("hub");
+      }
+    });
+  }
 }
 
 function updateReticle() {
@@ -666,7 +708,7 @@ function exitDaemon() {
 const wheelGesture = createWheelGesture();
 
 function canScrollContent(target, dy) {
-  const selector = ".ring-rail, .op-scroll, #operator.no-field, [data-op-lightbox]";
+  const selector = ".ring-rail, .op-scroll, #operator.no-field, [data-op-lightbox], .phone-layout .daemon-panel[data-current='true']";
   let scroller = target?.closest?.(selector);
   while (scroller) {
     const max = scroller.scrollHeight - scroller.clientHeight;
@@ -724,7 +766,7 @@ function onPointerUp() {
 }
 
 function onKey(e) {
-  if (state === "hero" && (e.key === "ArrowDown" || e.key === "Enter")) { goHub(); }
+  if (state === "hero" && (e.key === "ArrowDown" || (e.key === "Enter" && !e.target.closest?.("a, button")))) { goHub(); }
   else if (state === "hub") {
     if (e.key === "ArrowLeft") { instrument.cancelAlign(); picking = null; instrument.rotateActive(-0.04); lastRotateAt = performance.now(); }
     else if (e.key === "ArrowRight") { instrument.cancelAlign(); picking = null; instrument.rotateActive(0.04); lastRotateAt = performance.now(); }
@@ -822,7 +864,6 @@ function wireControls() {
     if (t === "hub") { if (state === "daemon") exitDaemon(); else goHub(); }
     else if (t === "operator") goOperator();
   }));
-  $(".scroll-prompt")?.addEventListener("click", goHub);
   $(".skip-link")?.addEventListener("click", (event) => {
     event.preventDefault();
     goHub();
@@ -843,9 +884,14 @@ function wireControls() {
 }
 
 // ── go ────────────────────────────────────────────────────────────────────────
-if (!reduced) requestAnimationFrame(tick);
-wireControls();
-if (reduced) goHero();
-else runLoader();
+async function boot() {
+  if (!phone && !prefersReducedMotion) await loadAnimatedInstrument();
+  if (!instrument) useStillInstrument();
+  $("#main").hidden = false;
+  wireControls();
+  if (reduced) goHero();
+  else runLoader();
+}
+boot();
 
-if (import.meta.hot) import.meta.hot.dispose(() => { for (const fx of Object.values(fxRegistry)) { fx.stop(); fx.destroy?.(); } liquidGlass?.destroy(); unicornBg?.destroy?.(); instrument.dispose(); });
+if (import.meta.hot) import.meta.hot.dispose(() => { for (const fx of Object.values(fxRegistry)) { fx.stop(); fx.destroy?.(); } liquidGlass?.destroy(); unicornBg?.destroy?.(); instrument?.dispose(); });
